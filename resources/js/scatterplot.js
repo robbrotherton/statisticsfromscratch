@@ -1755,6 +1755,10 @@ makeScatterplot = function(opts) {
   }
 
   let previousAdjustment = state.adjustX;
+  // Whether the fit line was showing at the last render, so a line that
+  // appears is traced in where it belongs instead of sliding from wherever
+  // it sat while hidden.
+  let lineWasShown = state.showLine;
 
   // Which residuals and squares the last render showed, and what they
   // measured, so a step that adds students draws only the newcomers.
@@ -1794,12 +1798,29 @@ makeScatterplot = function(opts) {
     const settle = animate && adjustmentFit && previousAdjustment !== true && outlines
       ? outlines.GHOST_SLIDE + (previousAdjustment ? 0 : outlines.GHOST_RISE) : 0;
     fitLine.interrupt("sc-move");
+    const lineEnds = {
+      x1: x(xLo), y1: y(line.slope * xLo + line.intercept),
+      x2: x(xHi), y2: y(line.slope * xHi + line.intercept)
+    };
+    const lineAppears = state.showLine && !lineWasShown;
+    lineWasShown = state.showLine;
+    if (lineAppears) {
+      // A line that appears is drawn in from the left at its own position.
+      // Its zero-length start would still show a round cap, so it stays
+      // hidden until it starts to grow.
+      fitLine.attr("x1", lineEnds.x1).attr("y1", lineEnds.y1)
+        .attr("x2", lineEnds.x1).attr("y2", lineEnds.y1)
+        .style("opacity", animate || fit ? 0 : 1);
+    }
     if (settle) fitLine.style("opacity", 0);
-    const lineMove = maybeTransition(fitLine, animate, settle ? 200 : duration);
-    if (settle) lineMove.delay(settle);
+    const traceLine = lineAppears && animate && !fit;
+    const lineMove = traceLine
+      ? fitLine.transition("sc-move").delay(settle).duration(Math.max(500, duration)).ease(d3.easeCubicInOut)
+      : maybeTransition(fitLine, animate, settle ? 200 : duration);
+    if (settle && !traceLine) lineMove.delay(settle);
     lineMove
-      .attr("x1", x(xLo)).attr("y1", y(line.slope * xLo + line.intercept))
-      .attr("x2", x(xHi)).attr("y2", y(line.slope * xHi + line.intercept))
+      .attr("x1", lineEnds.x1).attr("y1", lineEnds.y1)
+      .attr("x2", lineEnds.x2).attr("y2", lineEnds.y2)
       .style("opacity", fit ? 0 : 1);
     previousAdjustment = state.adjustX;
     drawFamily(fit, line, animate, duration);
